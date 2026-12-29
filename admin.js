@@ -121,14 +121,18 @@ pinInput.addEventListener("keydown", (e) => {
    📅 오늘 출석
 ================================ */
 
+let todayLoadSeq = 0;
+
 async function loadTodayAttendance() {
+  // 연속 호출 시 마지막 호출 결과만 화면에 반영 (행 중복 방지)
+  const seq = ++todayLoadSeq;
   const todayKey = getTodayKeyIST();
   document.getElementById("title").textContent = `Today's Attendance - ${todayKey}`;
 
   const tbody = document.getElementById("attendanceTable");
-  tbody.innerHTML = "";
 
   try {
+    let rows = "";
     for (const name of EMPLOYEES) {
       const ref = doc(db, "attendance", todayKey, "records", name);
       const snap = await getDoc(ref);
@@ -143,7 +147,7 @@ async function loadTodayAttendance() {
           ? formatTimeIST(snap.data().leaveAt.toDate().toISOString())
           : "-";
 
-      tbody.innerHTML += `
+      rows += `
         <tr>
           <td>${escapeHtml(name)}</td>
           <td>${escapeHtml(attend)}</td>
@@ -151,8 +155,10 @@ async function loadTodayAttendance() {
         </tr>
       `;
     }
+    if (seq === todayLoadSeq) tbody.innerHTML = rows;
   } catch (e) {
     console.error(e);
+    if (seq !== todayLoadSeq) return;
     tbody.innerHTML = `
       <tr>
         <td colspan="3" style="color:red;">
@@ -281,7 +287,6 @@ async function fetchMonthDayResults(year, month) {
 }
 
 async function loadHistoryMonth(year, month) {
-  const todayKey = getTodayKeyIST();
   const container = document.getElementById("historyContainer");
 
   if (historyMonthLabel) {
@@ -298,59 +303,67 @@ async function loadHistoryMonth(year, month) {
     historyCache = { key: `${year}-${month}`, dayResults };
     if (historyDownloadBtn) historyDownloadBtn.disabled = false;
 
-    if (dayResults.length === 0) {
-      container.innerHTML = "<p>No days in this month yet.</p>";
-      return;
-    }
-
-    // 기록이 하나도 없는 날은 건너뛰어 목록을 더 짧고 빠르게 표시
-    const daysWithData = dayResults.filter(({ byName }) => byName.size > 0);
-
-    if (daysWithData.length === 0) {
-      container.innerHTML = "<p>No records for this month.</p>";
-      return;
-    }
-
-    const parts = daysWithData.map(({ date, byName }) => {
-      const isToday = date === todayKey;
-
-      const rows = EMPLOYEES.map((name) => {
-        const data = byName.get(name);
-        const attend = data?.attendAt ? formatTimeIST(data.attendAt.toDate().toISOString()) : "-";
-        const leave = data?.leaveAt ? formatTimeIST(data.leaveAt.toDate().toISOString()) : "-";
-
-        return `
-          <tr>
-            <td>${escapeHtml(name)}</td>
-            <td>${escapeHtml(attend)}</td>
-            <td>${escapeHtml(leave)}</td>
-          </tr>
-        `;
-      }).join("");
-
-      return `
-        <div class="history-day">
-          <h4>${escapeHtml(date)}${isToday ? " (Today)" : ""}</h4>
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Attend</th>
-                <th>Leave</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
-      `;
-    });
-
-    // 한 번에 렌더링 (반복 innerHTML += 로 인한 리플로우 방지)
-    container.innerHTML = parts.join("");
+    renderHistory(dayResults);
   } catch (e) {
     console.error(e);
     container.innerHTML = `<p style="color:red;">Failed to load history</p>`;
   }
+}
+
+// 불러온 기록을 현재 직원 순서(EMPLOYEES)대로 표시
+function renderHistory(dayResults) {
+  const todayKey = getTodayKeyIST();
+  const container = document.getElementById("historyContainer");
+
+  if (dayResults.length === 0) {
+    container.innerHTML = "<p>No days in this month yet.</p>";
+    return;
+  }
+
+  // 기록이 하나도 없는 날은 건너뛰어 목록을 더 짧고 빠르게 표시
+  const daysWithData = dayResults.filter(({ byName }) => byName.size > 0);
+
+  if (daysWithData.length === 0) {
+    container.innerHTML = "<p>No records for this month.</p>";
+    return;
+  }
+
+  const parts = daysWithData.map(({ date, byName }) => {
+    const isToday = date === todayKey;
+
+    const rows = EMPLOYEES.map((name) => {
+      const data = byName.get(name);
+      const attend = data?.attendAt ? formatTimeIST(data.attendAt.toDate().toISOString()) : "-";
+      const leave = data?.leaveAt ? formatTimeIST(data.leaveAt.toDate().toISOString()) : "-";
+
+      return `
+        <tr>
+          <td>${escapeHtml(name)}</td>
+          <td>${escapeHtml(attend)}</td>
+          <td>${escapeHtml(leave)}</td>
+        </tr>
+      `;
+    }).join("");
+
+    return `
+      <div class="history-day">
+        <h4>${escapeHtml(date)}${isToday ? " (Today)" : ""}</h4>
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Attend</th>
+              <th>Leave</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    `;
+  });
+
+  // 한 번에 렌더링 (반복 innerHTML += 로 인한 리플로우 방지)
+  container.innerHTML = parts.join("");
 }
 
 /* ==============================
@@ -571,8 +584,16 @@ function renderEmployeeSettings() {
 
   employeeTbody.innerHTML = EMPLOYEES.map(
     (name) => `
-      <tr>
-        <td>${escapeHtml(name)}</td>
+      <tr data-employee="${escapeHtml(name)}">
+        <td>
+          <div class="employee-name">
+            <button type="button" class="drag-handle" title="드래그해서 순서 변경"
+              aria-label="${escapeHtml(name)} 순서 변경 (드래그 또는 위/아래 방향키)">
+              <span></span><span></span><span></span>
+            </button>
+            ${escapeHtml(name)}
+          </div>
+        </td>
         <td><button class="btn secondary" data-del-employee="${escapeHtml(name)}">Delete</button></td>
       </tr>
     `
@@ -636,6 +657,121 @@ employeeTbody?.addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-del-employee]");
   if (!btn) return;
   removeEmployee(btn.dataset.delEmployee);
+});
+
+/* ==============================
+   ↕️ 직원 순서 변경 (드래그 / 방향키)
+
+   Pointer Events를 사용해 마우스와 터치 모두 동작한다.
+   끌고 있는 행은 DOM에서 옮기지 않고 이웃 행만 옮긴다.
+   (끌고 있는 행을 옮기면 포인터 캡처와 포커스가 풀림)
+================================ */
+
+const employeeOrderStatus = document.getElementById("employeeOrderStatus");
+let employeeDrag = null; // { row, handle, pointerId, grabOffset }
+let savingEmployeeOrder = false;
+
+function moveEmployeeRow(row, direction) {
+  const sibling = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
+  if (!sibling) return false;
+  if (direction < 0) row.after(sibling);
+  else row.before(sibling);
+  return true;
+}
+
+// 화면의 행 순서를 Firestore에 저장. 실패하면 원래 순서로 되돌린다.
+async function saveEmployeeOrderFromTable() {
+  const next = [...employeeTbody.querySelectorAll("tr[data-employee]")].map(
+    (tr) => tr.dataset.employee
+  );
+  if (next.join("\n") === EMPLOYEES.join("\n")) return;
+
+  const previous = EMPLOYEES;
+  EMPLOYEES = next;
+  savingEmployeeOrder = true;
+  employeeOrderStatus.textContent = "순서 저장 중...";
+  try {
+    await saveEmployeeList();
+    employeeOrderStatus.textContent = "순서가 저장되었습니다.";
+    if (historyCache.dayResults) renderHistory(historyCache.dayResults);
+    loadTodayAttendance();
+  } catch (e) {
+    console.error(e);
+    EMPLOYEES = previous;
+    renderEmployeeSettings();
+    employeeOrderStatus.textContent = "";
+    alert("순서 저장 중 오류가 발생했습니다. 원래 순서로 되돌립니다.");
+  } finally {
+    savingEmployeeOrder = false;
+  }
+}
+
+employeeTbody?.addEventListener("pointerdown", (e) => {
+  const handle = e.target.closest(".drag-handle");
+  if (!handle || e.button !== 0 || employeeDrag || savingEmployeeOrder) return;
+
+  const row = handle.closest("tr");
+  employeeDrag = {
+    row,
+    handle,
+    pointerId: e.pointerId,
+    grabOffset: e.clientY - row.getBoundingClientRect().top,
+  };
+  handle.setPointerCapture(e.pointerId);
+  row.classList.add("is-dragging");
+});
+
+employeeTbody?.addEventListener("pointermove", (e) => {
+  if (!employeeDrag || e.pointerId !== employeeDrag.pointerId) return;
+  const { row, grabOffset } = employeeDrag;
+
+  // 화면 위/아래 끝에 가까우면 스크롤
+  if (e.clientY < 50) window.scrollBy(0, -12);
+  else if (e.clientY > window.innerHeight - 50) window.scrollBy(0, 12);
+
+  const middle = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.top + r.height / 2;
+  };
+  while (row.previousElementSibling && e.clientY < middle(row.previousElementSibling)) {
+    moveEmployeeRow(row, -1);
+  }
+  while (row.nextElementSibling && e.clientY > middle(row.nextElementSibling)) {
+    moveEmployeeRow(row, 1);
+  }
+
+  // 행이 포인터를 따라오게 하되 표 밖으로는 나가지 않게 제한
+  row.style.transform = "";
+  const rowRect = row.getBoundingClientRect();
+  const bodyRect = employeeTbody.getBoundingClientRect();
+  const top = Math.min(
+    Math.max(e.clientY - grabOffset, bodyRect.top),
+    bodyRect.bottom - rowRect.height
+  );
+  row.style.transform = `translateY(${top - rowRect.top}px)`;
+});
+
+function endEmployeeDrag(e, save) {
+  if (!employeeDrag || e.pointerId !== employeeDrag.pointerId) return;
+  const { row } = employeeDrag;
+  employeeDrag = null;
+  row.classList.remove("is-dragging");
+  row.style.transform = "";
+  if (save) saveEmployeeOrderFromTable();
+  else renderEmployeeSettings();
+}
+
+employeeTbody?.addEventListener("pointerup", (e) => endEmployeeDrag(e, true));
+employeeTbody?.addEventListener("pointercancel", (e) => endEmployeeDrag(e, false));
+
+employeeTbody?.addEventListener("keydown", (e) => {
+  const handle = e.target.closest(".drag-handle");
+  if (!handle || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  e.preventDefault();
+  if (employeeDrag || savingEmployeeOrder) return;
+  if (moveEmployeeRow(handle.closest("tr"), e.key === "ArrowUp" ? -1 : 1)) {
+    saveEmployeeOrderFromTable();
+  }
 });
 
 /* ==============================

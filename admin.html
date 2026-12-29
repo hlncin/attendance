@@ -246,6 +246,39 @@
     }
     .holiday-controls .spacer { flex: 1; }
 
+    /* Employee drag & drop */
+    .employee-name { display: flex; align-items: center; gap: 8px; }
+    .drag-handle {
+      display: inline-flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 3px;
+      width: 28px;
+      height: 32px;
+      margin: -4px 0 -4px -6px;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      cursor: grab;
+      touch-action: none;
+    }
+    .drag-handle span {
+      width: 14px;
+      height: 2px;
+      border-radius: 1px;
+      background: #9ca3af;
+      pointer-events: none;
+    }
+    .drag-handle:hover { background: #f3f4f6; }
+    .drag-handle:hover span { background: #4b5563; }
+    .drag-handle:focus-visible { outline: none; box-shadow: var(--focus); }
+    tr.is-dragging { position: relative; z-index: 2; user-select: none; }
+    tbody tr.is-dragging td { background: #eff6ff; }
+    tr.is-dragging .drag-handle { cursor: grabbing; }
+    .order-status { min-height: 18px; margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+
     /* Responsive */
     @media (max-width: 860px) {
       .app { grid-template-columns: 1fr; }
@@ -393,6 +426,7 @@
               <tbody id="employeeTableBody"></tbody>
             </table>
           </div>
+          <p id="employeeOrderStatus" class="order-status" role="status"></p>
         </div>
       </section>
     </main>
